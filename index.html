@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nauka z pliku</title>
+<style>
+:root{--bg:#f6f7f4;--surface:#fff;--ink:#1c2420;--muted:#5f6b64;--line:#d9ded8;--accent:#1f6f54;--accent-ink:#fff;--ok:#1f7a3d;--bad:#b3392f;--okbg:#e3f3e8;--badbg:#f8e4e1;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121815;--surface:#1b241f;--ink:#e8eee9;--muted:#9aa89f;--line:#2e3b34;--accent:#4fbf93;--accent-ink:#0c1a14;--ok:#6fd392;--bad:#ef8a80;--okbg:#1c3326;--badbg:#3a2220;color-scheme:dark}}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Georgia,"Iowan Old Style","Times New Roman",serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.7rem;margin:0 0 4px;letter-spacing:-.01em}
+p.sub{margin:0 0 20px;color:var(--muted)}
+button,select,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--surface);padding:10px 16px;border-radius:8px}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:focus-visible,textarea:focus-visible,input:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+#drop{border:2px dashed var(--line);border-radius:12px;padding:28px 16px;text-align:center;background:var(--surface)}
+#drop.over{border-color:var(--accent)}
+#drop small{display:block;color:var(--muted);margin-top:8px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}
+nav button{flex:1 1 auto}
+nav button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.bar{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:.9rem;margin-bottom:10px;gap:8px;flex-wrap:wrap}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:28px 20px;min-height:200px;display:flex;align-items:center;justify-content:center;text-align:center;font-size:1.25rem;cursor:pointer;width:100%}
+.card.back{border-color:var(--accent);font-size:1.1rem}
+.row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.row>*{flex:1 1 140px}
+.opt{display:block;width:100%;text-align:left;margin-top:8px}
+.opt.ok{background:var(--okbg);border-color:var(--ok)}
+.opt.bad{background:var(--badbg);border-color:var(--bad)}
+.q{font-size:1.2rem;margin:6px 0 10px}
+textarea{width:100%;min-height:90px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.note{padding:12px 14px;border-radius:8px;margin-top:12px;border:1px solid var(--line);background:var(--surface)}
+.note.ok{background:var(--okbg);border-color:var(--ok)}
+.note.bad{background:var(--badbg);border-color:var(--bad)}
+.item{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:8px}
+.item b{display:block}
+.item span{color:var(--muted)}
+.hide span{filter:blur(6px);cursor:pointer;user-select:none}
+input[type=search]{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.big{font-size:2rem;margin:8px 0}
+.hint{color:var(--muted);font-size:.9rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Nauka z pliku</h1>
+<p class="sub">Wczytaj swoje notatki, a zrobię z nich fiszki, quiz, egzamin ustny i przegląd.</p>
+
+<div id="drop">
+  <button class="primary" id="pick">Wybierz plik</button>
+  <input type="file" id="file" accept=".csv,.txt,.tsv,.json" hidden>
+  <small>albo przeciągnij tu plik .csv, .txt lub .json. Format: pytanie;odpowiedź, jedna fiszka w wierszu.</small>
+  <div class="hint" id="status" style="margin-top:10px"></div>
+</div>
+
+<div id="app" hidden>
+  <nav role="tablist" id="tabs">
+    <button role="tab" data-m="cards" aria-selected="true">Fiszki</button>
+    <button role="tab" data-m="quiz" aria-selected="false">Quiz</button>
+    <button role="tab" data-m="oral" aria-selected="false">Egzamin ustny</button>
+    <button role="tab" data-m="review" aria-selected="false">Przegląd</button>
+  </nav>
+  <div id="view"></div>
+</div>
+</main>
+
+<script>
+let deck=[], mode='cards';
+const $=s=>document.querySelector(s), view=$('#view');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+
+/* ---------- import ---------- */
+function parseText(t,name){
+  t=t.replace(/^\uFEFF/,'').trim();
+  if(name.endsWith('.json')||t[0]==='['||t[0]==='{'){
+    let j=JSON.parse(t); if(!Array.isArray(j)) j=j.cards||j.fiszki||Object.entries(j).map(([q,a])=>({q,a}));
+    return j.map(x=>Array.isArray(x)?{q:x[0],a:x[1]}:{q:x.q||x.pytanie||x.question||x.front,a:x.a||x.odpowiedz||x['odpowiedź']||x.answer||x.back}).filter(x=>x.q&&x.a);
+  }
+  const lines=t.split(/\r?\n/).filter(l=>l.trim());
+  const out=[];
+  for(const l of lines){
+    let d=[';','\t','|'].find(c=>l.includes(c)); if(!d&&l.includes(',')) d=',';
+    if(!d) continue;
+    const i=l.indexOf(d), strip=s=>s.trim().replace(/^"|"$/g,'');
+    out.push({q:strip(l.slice(0,i)),a:strip(l.slice(i+1))});
+  }
+  if(out.length&&/^(pytanie|question|front)$/i.test(out[0].q)) out.shift();
+  return out.filter(x=>x.q&&x.a);
+}
+function load(file){
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      deck=parseText(r.result,file.name.toLowerCase());
+      if(deck.length<1) throw new Error('Nie znalazłem żadnych par pytanie;odpowiedź.');
+      $('#status').textContent=`Wczytano ${deck.length} fiszek z pliku ${file.name}.`;
+      $('#app').hidden=false; setMode('cards');
+    }catch(e){ $('#status').textContent='Błąd: '+e.message+' Sprawdź, czy każdy wiersz ma postać pytanie;odpowiedź.'; $('#app').hidden=true }
+  };
+  r.readAsText(file,'utf-8');
+}
+$('#pick').onclick=()=>$('#file').click();
+$('#file').onchange=e=>e.target.files[0]&&load(e.target.files[0]);
+const drop=$('#drop');
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>e.dataTransfer.files[0]&&load(e.dataTransfer.files[0]));
+
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)setMode(b.dataset.m)};
+function setMode(m){
+  mode=m; document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.m===m));
+  ({cards,quiz,oral,review})[m]();
+}
+
+/* ---------- fiszki ---------- */
+function cards(){
+  let q=shuffle(deck), flipped=false, known=0, total=deck.length;
+  function draw(){
+    if(!q.length){view.innerHTML=`<div class="note ok"><div class="big">Gotowe</div>Znasz wszystkie ${total} fiszek.<div class="row"><button class="primary" id="again">Zacznij od nowa</button></div></div>`;$('#again').onclick=cards;return}
+    const c=q[0];
+    view.innerHTML=`<div class="bar"><span>Zostało: ${q.length}</span><span>Umiem: ${known}/${total}</span></div>
+    <button class="card ${flipped?'back':''}" id="c" aria-label="Odwróć fiszkę">${esc(flipped?c.a:c.q)}</button>
+    <div class="hint" style="text-align:center;margin-top:6px">${flipped?'Odpowiedź':'Kliknij fiszkę, żeby zobaczyć odpowiedź'}</div>
+    <div class="row" ${flipped?'':'hidden'}><button id="no">Jeszcze nie</button><button class="primary" id="yes">Umiem</button></div>`;
+    $('#c').onclick=()=>{flipped=!flipped;draw()};
+    if(flipped){
+      $('#yes').onclick=()=>{q.shift();known++;flipped=false;draw()};
+      $('#no').onclick=()=>{q.push(q.shift());flipped=false;draw()};
+    }
+  }
+  draw();
+}
+
+/* ---------- quiz ---------- */
+function quiz(){
+  const qs=shuffle(deck).slice(0,Math.min(10,deck.length)); let i=0,score=0,answered=false;
+  function draw(){
+    if(i>=qs.length){view.innerHTML=`<div class="note"><div class="big">${score}/${qs.length}</div>Tyle poprawnych odpowiedzi.<div class="row"><button class="primary" id="again">Jeszcze raz</button></div></div>`;$('#again').onclick=quiz;return}
+    const c=qs[i], wrong=shuffle(deck.filter(x=>x.a!==c.a)).slice(0,3), opts=shuffle([c,...wrong]);
+    answered=false;
+    view.innerHTML=`<div class="bar"><span>Pytanie ${i+1} z ${qs.length}</span><span>Wynik: ${score}</span></div>
+    <div class="q">${esc(c.q)}</div>
+    ${opts.map((o,k)=>`<button class="opt" data-k="${k}">${esc(o.a)}</button>`).join('')}
+    <div id="next" class="row" hidden><button class="primary" id="nx">${i+1===qs.length?'Zobacz wynik':'Dalej'}</button></div>`;
+    view.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{
+      if(answered)return; answered=true;
+      const ok=opts[b.dataset.k]===c; if(ok)score++;
+      view.querySelectorAll('.opt').forEach((x,k)=>{if(opts[k]===c)x.classList.add('ok')});
+      if(!ok)b.classList.add('bad');
+      $('#next').hidden=false; $('#nx').onclick=()=>{i++;draw()};
+    });
+  }
+  draw();
+}
+
+/* ---------- egzamin ustny ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function words(s){return s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').split(/\s+/).filter(w=>w.length>3).map(w=>w.slice(0,5))}
+function grade(ans,said){const k=[...new Set(words(ans))];if(!k.length)return 0;const s=new Set(words(said));return k.filter(x=>s.has(x)).length/k.length}
+function oral(){
+  const qs=shuffle(deck); let i=0, pts=0, rec=null;
+  function speak(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='pl-PL';speechSynthesis.speak(u)}catch(e){}}
+  function draw(){
+    if(i>=qs.length){view.innerHTML=`<div class="note"><div class="big">${pts}/${qs.length}</div>Zaliczonych odpowiedzi.<div class="row"><button class="primary" id="again">Jeszcze raz</button></div></div>`;$('#again').onclick=oral;return}
+    const c=qs[i];
+    view.innerHTML=`<div class="bar"><span>Pytanie ${i+1} z ${qs.length}</span><span>Zaliczone: ${pts}</span></div>
+    <div class="q">${esc(c.q)}</div>
+    <div class="row"><button id="say">Przeczytaj pytanie</button>${SR?'<button id="mic" class="primary">Odpowiadam głosem</button>':''}</div>
+    <textarea id="txt" placeholder="${SR?'Twoja odpowiedź pojawi się tutaj. Możesz ją też wpisać.':'Twoja przeglądarka nie obsługuje rozpoznawania mowy. Wpisz odpowiedź.'}"></textarea>
+    <div class="row"><button id="chk" class="primary">Sprawdź odpowiedź</button><button id="skip">Pomiń</button></div>
+    <div id="res"></div>`;
+    speak(c.q);
+    $('#say').onclick=()=>speak(c.q);
+    if(SR)$('#mic').onclick=()=>{
+      if(rec){rec.stop();return}
+      rec=new SR();rec.lang='pl-PL';rec.interimResults=true;rec.continuous=true;
+      $('#mic').textContent='Słucham… kliknij, by skończyć';
+      rec.onresult=e=>{$('#txt').value=[...e.results].map(r=>r[0].transcript).join(' ')};
+      rec.onerror=()=>{};
+      rec.onend=()=>{rec=null;const m=$('#mic');if(m)m.textContent='Odpowiadam głosem'};
+      rec.start();
+    };
+    $('#skip').onclick=()=>{if(rec)rec.stop();i++;draw()};
+    $('#chk').onclick=()=>{
+      if(rec)rec.stop();
+      const said=$('#txt').value.trim(), sc=grade(c.a,said), ok=sc>=.5;
+      $('#res').innerHTML=`<div class="note ${ok?'ok':'bad'}"><b>${said?(ok?'Dobra odpowiedź':'Odpowiedź niepełna'):'Brak odpowiedzi'}</b> (pokrycie kluczowych słów: ${Math.round(sc*100)}%)<br><br><b>Wzorcowa odpowiedź:</b> ${esc(c.a)}</div>
+      <div class="hint" style="margin-top:8px">Ocena jest automatyczna. Możesz ją poprawić:</div>
+      <div class="row"><button id="pass">Zaliczam</button><button id="fail">Nie zaliczam</button></div>`;
+      let done=false; const fin=p=>{if(done)return;done=true;if(p)pts++;i++;draw()};
+      $('#pass').onclick=()=>fin(true); $('#fail').onclick=()=>fin(false);
+      $('#chk').hidden=true;$('#skip').hidden=true;
+    };
+  }
+  draw();
+}
+
+/* ---------- przegląd ---------- */
+function review(){
+  let hide=false, f='';
+  function draw(){
+    const list=deck.filter(c=>(c.q+' '+c.a).toLowerCase().includes(f.toLowerCase()));
+    view.innerHTML=`<div class="bar"><span>${list.length} z ${deck.length} fiszek</span><button id="tg">${hide?'Pokaż odpowiedzi':'Ukryj odpowiedzi'}</button></div>
+    <input type="search" id="s" placeholder="Szukaj w pytaniach i odpowiedziach" value="${esc(f)}">
+    <div class="${hide?'hide':''}" id="list">${list.map(c=>`<div class="item"><b>${esc(c.q)}</b><span>${esc(c.a)}</span></div>`).join('')||'<div class="item">Nic nie znaleziono.</div>'}</div>`;
+    $('#tg').onclick=()=>{hide=!hide;draw()};
+    const s=$('#s');s.oninput=e=>{f=e.target.value;const p=s.selectionStart;draw();const n=$('#s');n.focus();n.setSelectionRange(p,p)};
+    $('#list').onclick=e=>{const sp=e.target.closest('.hide span');if(sp)sp.style.filter='none'};
+  }
+  draw();
+}
+</script>
+</body>
+</html>
